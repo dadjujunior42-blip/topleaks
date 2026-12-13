@@ -4,6 +4,7 @@
 - index.html : page d'entrée UNIQUE (nom exact, à la racine, sans espace). Plus d'iframe.
 - supabase-setup.sql : à exécuter dans Supabase > SQL Editor > Run. Peut être relancé sans risque et GARDE les vidéos déjà enregistrées (la colonne « published » devient « is_published », le prix devient numérique).
 - Les anciennes pages `topleaks-auth-fixed.html` et `topleaks 5.html` ont été supprimées du dépôt.
+- Les variantes HTML historiques sont rangées dans `anciennes-versions/`.
 
 ## Connexion et inscription
 - Connexion directe : e-mail + mot de passe, ou bouton Google. AUCUN code n'est demandé pour se connecter.
