@@ -7,7 +7,7 @@
   var PAY_NUMBER='0972494288'; /* numéro de paiement officiel : affiché au paiement et dans le filigrane des vidéos payantes */
   var PROMOS={LANCEMENT:20,BIENVENUE:10}; /* démonstration : à valider côté serveur pour de vrai */
   var NEW_DAYS=14;
-  var APP_VERSION='2.0.0',APP_BUILD='Novembre 2026';
+  var APP_VERSION='2.1.0',APP_BUILD='Décembre 2026';
   var SB_URL='https://hivmcstxtciynbdwgmpl.supabase.co',SB_KEY='sb_publishable_ioVVYvSUx040k5zA-lmRow_uTkpyabC';
 
   /* ---------- Textes : français, swahili, lingala (à faire relire par un locuteur) ---------- */
@@ -536,8 +536,7 @@
   function play(){
     /* Verrou immédiat : la source n'est jamais touchée tant que la vidéo n'est pas payée */
     if(locked()){showGate();return}
-    /* Lecture réservée aux comptes connectés : sinon on ouvre la fenêtre de connexion */
-    if(!session){pause();openAuth(t('play_need'),function(){if(cur&&views.detail&&!views.detail.hidden)play()});return}
+    /* Plus de compte obligatoire : toute personne peut regarder une vidéo gratuite ou déjà débloquée */
     if(cur.video_url){
       $('#gate').hidden=true;
       /* Mobile : le fichier vidéo n'est chargé qu'ici, au clic sur lecture ; avant, seule l'image de couverture est affichée */
@@ -894,7 +893,7 @@
       '<h3>Nous contacter</h3><p>Écrivez-nous sur WhatsApp ou appelez le '+n+'.</p>';
     if(k==='terms')return draft+
       '<h3>1. Objet</h3><p>Ces conditions encadrent l’utilisation de l’application TOPLEAKS, service de vidéo à la demande édité par TOPLEAKS.</p>'+
-      '<h3>2. Accès aux contenus</h3><p>Les contenus gratuits sont accessibles à tous. Les contenus VIP sont accessibles après paiement. Un aperçu de 5 secondes est offert avant l’achat.</p>'+
+      '<h3>2. Accès aux contenus</h3><p>Les contenus gratuits sont accessibles à tous, sans compte. Les contenus VIP sont accessibles après paiement. Un aperçu de 5 secondes est offert avant l’achat.</p>'+
       '<h3>3. Prix et paiement</h3><p>Les prix sont indiqués en francs congolais (FC), toutes taxes comprises. Le paiement se fait par Mobile Money. Le contenu est débloqué après confirmation du paiement par l’opérateur.</p>'+
       '<h3>4. Prix et codes promo</h3><p>Chaque spectacle VIP a son prix, indiqué avant le paiement. Les codes promo ne se cumulent pas.</p>'+
       '<h3>5. Usage personnel</h3><p>Les contenus sont réservés à un usage personnel. Il est interdit de les copier, enregistrer, partager ou diffuser. Les vidéos payantes portent un filigrane qui permet d’identifier la source d’une fuite.</p>'+
@@ -903,7 +902,7 @@
       '<h3>Commentaires</h3><p>Les commentaires sont publics. Les propos injurieux, haineux ou illégaux peuvent être supprimés.</p><h3>8. Modifications</h3><p>Ces conditions peuvent évoluer. La version en vigueur est celle affichée dans l’application.</p>'+
       '<h3>9. Contact</h3><p>WhatsApp et téléphone : '+n+'.</p>';
     return draft+
-      '<h3>Données que nous utilisons</h3><ul><li>Pour un compte : votre adresse e-mail, votre pseudo, votre pays (facultatif), vos commentaires et vos J’aime. Vos J’aime sont publics.</li><li>Votre numéro Mobile Money et l’opérateur choisi, pour traiter le paiement.</li><li>Les références de transaction, pour vous aider en cas de problème.</li><li>Des statistiques de visionnage, sans nom, pour savoir quels spectacles sont regardés.</li><li>Vos préférences (langue, favoris, économie de data), conservées sur votre téléphone.</li></ul>'+
+      '<h3>Données que nous utilisons</h3><ul><li>Pour un compte : votre adresse e-mail, votre pseudo, votre pays (facultatif), vos commentaires et vos J’aime. Vos J’aime sont publics.</li><li>Votre numéro Mobile Money et l’opérateur choisi, pour traiter le paiement.</li><li>Les références de transaction, pour vous aider en cas de problème.</li><li>Des statistiques de visionnage et de fréquentation, sans nom ni e-mail : un identifiant anonyme aléatoire est gardé sur votre téléphone pour compter les visiteurs, sans vous identifier.</li><li>Vos préférences (langue, favoris, économie de data), conservées sur votre téléphone.</li></ul>'+
       '<h3>Pourquoi</h3><p>Pour débloquer vos achats, améliorer le catalogue et prévenir le piratage des vidéos payantes.</p>'+
       '<h3>Partage</h3><p>Vos données ne sont pas vendues. Elles sont partagées uniquement avec le service de paiement et l’hébergeur technique nécessaires au fonctionnement de l’application.</p>'+
       '<h3>Conservation</h3><p>Les données de paiement sont conservées le temps nécessaire à la gestion des achats et des réclamations.</p>'+
@@ -2161,7 +2160,7 @@
   function refreshDash(){
     lastUpd=0;tickUpd();
     var sl=$('#adm-sess');if(sl&&session&&session.user)sl.textContent='Session active · '+session.user.email;
-    return Promise.all([loadStats(),loadMembers()]).then(function(){return loadActivity()}).then(function(){lastUpd=Date.now();tickUpd()});
+    return Promise.all([loadStats(),loadMembers(),loadTraffic()]).then(function(){return loadActivity()}).then(function(){lastUpd=Date.now();tickUpd()});
   }
   $('#adm-refresh').addEventListener('click',refreshDash);
   /* raccourcis de la barre latérale : onglet + défilement vers la section */
@@ -2175,6 +2174,74 @@
   function touchSeen(){
     if(!session||Date.now()-seenAt<5*60*1000)return;seenAt=Date.now();
     authedFetch(REST+'rpc/touch_last_seen',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(function(){});
+  }
+
+  /* ---------- Trafic anonyme : visiteurs sans compte, nouveaux et fidèles ----------
+     Chaque appareil reçoit un identifiant aléatoire (localStorage, aucune donnée personnelle).
+     À chaque nouvelle session (ouverture de l'onglet ou de l'application), une ligne est ajoutée dans la table
+     « site_visits » (script SQL fourni). Un visiteur « fidèle » est un appareil qui revient après une première visite.
+     Si la table n'est pas installée, l'envoi échoue en silence et le site fonctionne normalement. */
+  var VISITOR_KEY='tl_visitor_v1',VISIT_FLAG='tl_visit_sent';
+  function visitorInfo(){
+    var o=null;try{o=JSON.parse(localStorage.getItem(VISITOR_KEY)||'null')}catch(e){}
+    var returning=!!(o&&o.id);
+    if(!returning){
+      var id='';
+      try{id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():''}catch(e){}
+      if(!id)id='v'+Date.now().toString(36)+Math.random().toString(36).slice(2,12);
+      o={id:id,first:Date.now()};
+    }
+    o.last=Date.now();
+    try{localStorage.setItem(VISITOR_KEY,JSON.stringify(o))}catch(e){}
+    return {id:o.id,returning:returning};
+  }
+  function trackVisit(){
+    try{
+      if(sessionStorage.getItem(VISIT_FLAG))return;
+      sessionStorage.setItem(VISIT_FLAG,'1');
+      var v=visitorInfo(),ref='';
+      try{ref=document.referrer?new URL(document.referrer).hostname:''}catch(e){}
+      if(ref===location.hostname)ref='';
+      var inApp=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
+      fetch(REST+'site_visits',{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json',Prefer:'return=minimal'},
+        body:JSON.stringify({visitor_id:v.id,is_returning:v.returning,referrer:ref?ref.slice(0,80):null,lang:lang,in_app:inApp})}).catch(function(){});
+    }catch(e){}
+  }
+  /* Cartes « Trafic du site » ajoutées sous les cartes KPI du tableau de bord (sans toucher à index.html) */
+  function ensureTrafficCards(){
+    if($('#traf'))return true;
+    var k=document.querySelector('#pane-overview .kpis');if(!k)return false;
+    var box=document.createElement('div');box.id='traf';
+    function card(id,label,extra){return '<div class="kpi'+(extra||'')+'"><span class="kpi-l">'+label+'</span><span class="kpi-v" id="kpi-'+id+'">…</span><span class="kpi-d" id="kpi-'+id+'-d"></span><svg class="spark" id="sp-'+id+'" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"></svg><span class="kpi-s" id="kpi-'+id+'-sub"></span></div>'}
+    box.innerHTML='<h3 class="ah">Trafic du site (visiteurs sans compte)</h3><div class="kpis">'+
+      card('tv-today','Visiteurs aujourd’hui')+card('tv-week','Visiteurs uniques (7 j)')+card('tv-ret','Visiteurs fidèles (7 j)',' accent')+card('tv-visits','Visites (7 j)')+
+      '</div><p class="hint">Un visiteur = un appareil, compté une fois par jour. Fidèle = un appareil déjà venu avant. Les personnes qui vident leurs données ou changent de téléphone sont recomptées comme nouvelles.</p>';
+    k.parentNode.insertBefore(box,k.nextSibling);
+    return true;
+  }
+  function trafRpc(fn,days){
+    return authedFetch(REST+'rpc/'+fn,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({p_days:days})}).then(function(r){return r.ok?r.json():restErr(r)});
+  }
+  function dayKey(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
+  function loadTraffic(){
+    if(!ensureTrafficCards())return Promise.resolve();
+    ['tv-today','tv-week','tv-ret','tv-visits'].forEach(function(i){setKpi('kpi-'+i,'…');setKpi('kpi-'+i+'-d','')});
+    return Promise.all([trafRpc('traffic_totals',7),trafRpc('traffic_daily',14)]).then(function(a){
+      var tot=(Array.isArray(a[0])?a[0][0]:a[0])||{},rows=Array.isArray(a[1])?a[1]:[],map={};
+      rows.forEach(function(r){map[String(r.day).slice(0,10)]=r});
+      var vis=[],ret=[],now=new Date();
+      for(var i=13;i>=0;i--){var d=new Date(now.getFullYear(),now.getMonth(),now.getDate()-i),r=map[dayKey(d)]||{};vis.push(+r.visitors||0);ret.push(+r.returning_visitors||0)}
+      var today=vis[vis.length-1],yest=vis[vis.length-2],wk=+tot.visitors||0,rt=+tot.returning_visitors||0,vv=+tot.visits||0;
+      setKpi('kpi-tv-today',nf(today));
+      setPill('kpi-tv-today-d',yest?(today>=yest?'+':'−')+Math.abs(Math.round((today-yest)/yest*100))+' % vs hier':(today?'Nouveau record':'—'),today>=yest?'':'neu');
+      setKpi('kpi-tv-week',nf(wk));setPill('kpi-tv-week-d',wk?'≈ '+nf(Math.round(wk/7))+' / jour':'—','neu');
+      setKpi('kpi-tv-ret',nf(rt));setPill('kpi-tv-ret-d',wk?Math.round(rt/wk*100)+' % des visiteurs':'—','neu');
+      setKpi('kpi-tv-visits',nf(vv));setPill('kpi-tv-visits-d',wk?(vv/wk).toFixed(1).replace('.',',')+' visite / visiteur':'—','neu');
+      spark('sp-tv-today',vis);sparkBars('sp-tv-week',vis.slice(-7));spark('sp-tv-ret',ret);sparkBars('sp-tv-visits',vis.slice(-7));
+    }).catch(function(){
+      ['tv-today','tv-week','tv-ret','tv-visits'].forEach(function(i){setKpi('kpi-'+i,'—')});
+      setPill('kpi-tv-today-d','Voir script SQL','neu');
+    });
   }
 
   /* ---------- Thème, Paramètres ---------- */
@@ -2367,6 +2434,6 @@
   }
   applyLang();renderContact();
   loadSession();renderAccount();
-  loadPayNumber();initApkBanner();touchSeen();
+  loadPayNumber();initApkBanner();touchSeen();trackVisit();
   consumeHash().then(function(){renderAccount();loadCats();loadVideos();loadPurchases()});
 })();
